@@ -1,0 +1,596 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Virtual Lagometer — Quake 3 / Quake Live netcode</title>
+<style>
+  :root{
+    --bg:#0a0c0f; --panel:#13171c; --panel2:#1a2027; --ink:#cfe3ef; --muted:#7c8a96;
+    --green:#37d845; --yellow:#ffd21a; --red:#ff3b3b; --blue:#3a78ff; --line:#222a33;
+    --accent:#46c8ff;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; background:var(--bg); color:var(--ink);
+    font:14px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    -webkit-font-smoothing:antialiased;
+  }
+  h1{font-size:20px;margin:0 0 2px}
+  h2{font-size:14px;margin:0 0 8px;color:var(--accent);letter-spacing:.5px;text-transform:uppercase}
+  .sub{color:var(--muted);margin:0 0 18px}
+  .wrap{max-width:1180px;margin:0 auto;padding:22px 18px 60px}
+  .grid{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:18px;align-items:start}
+  @media(max-width:920px){.grid{grid-template-columns:1fr}}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px}
+  canvas{width:100%;height:auto;display:block;background:#06080a;border:1px solid var(--line);border-radius:8px;image-rendering:pixelated}
+  .legend{display:flex;flex-wrap:wrap;gap:14px;margin-top:12px;font-size:12px;color:var(--muted)}
+  .legend b{display:inline-block;width:11px;height:11px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+  .ctl{margin-bottom:14px}
+  .ctl label{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-bottom:4px}
+  .ctl .val{color:var(--ink);font-weight:700}
+  input[type=range]{width:100%;accent-color:var(--accent);height:18px}
+  .row{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+  button{
+    background:var(--panel2);color:var(--ink);border:1px solid var(--line);
+    border-radius:7px;padding:7px 11px;font:inherit;font-size:12px;cursor:pointer
+  }
+  button:hover{border-color:var(--accent);color:#fff}
+  button.on{border-color:var(--accent);color:#fff;background:#17313d}
+  .stats{display:grid;grid-template-columns:1fr auto;gap:4px 14px;font-size:13px}
+  .stats .k{color:var(--muted)}
+  .stats .v{text-align:right;font-weight:700}
+  .verdict{margin-top:12px;padding:10px 12px;border-radius:8px;font-size:13px;line-height:1.45}
+  .ok{background:#0f2417;border:1px solid #1f5132;color:#9be7ad}
+  .warn{background:#2a2410;border:1px solid #5b4d16;color:#ffd98a}
+  .bad{background:#2a1212;border:1px solid #5b1d1d;color:#ff9b9b}
+  .banner{display:flex;gap:13px;align-items:flex-start;border-radius:10px;padding:13px 16px;margin-bottom:18px;border:1px solid;font-size:13px;line-height:1.55;transition:background .2s,border-color .2s}
+  .banner .bicon{font-size:20px;line-height:1.2;flex:0 0 auto}
+  .banner b{color:#fff}
+  .banner code{background:rgba(0,0,0,.35);border-radius:4px;padding:1px 5px}
+  .banner u{text-decoration-color:rgba(255,255,255,.4)}
+  .banner-ok{background:#0f2417;border-color:#2a6a40;color:#a6ecb8}
+  .banner-warn{background:#2a2510;border-color:#6b5a1c;color:#ffdf9a}
+  .banner-bad{background:#2a1111;border-color:#7a2020;color:#ffb0b0}
+  .formula{background:#06080a;border:1px solid var(--line);border-radius:8px;padding:12px;font-size:13px;margin-top:12px;overflow-x:auto}
+  .formula .big{color:#fff}
+  .toggle{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);margin-bottom:10px;cursor:pointer}
+  .toggle input{accent-color:var(--accent);width:16px;height:16px}
+  details{margin-top:18px}
+  summary{cursor:pointer;color:var(--accent)}
+  .explain{color:#b6c6d2;font-size:13px;line-height:1.65}
+  .explain code{background:#06080a;border:1px solid var(--line);border-radius:4px;padding:1px 5px;color:#e6f1f8}
+  .explain table{border-collapse:collapse;margin:10px 0;font-size:12px}
+  .explain td,.explain th{border:1px solid var(--line);padding:5px 9px;text-align:left}
+  .pillbar{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);margin-top:10px}
+  .tag{padding:2px 8px;border-radius:20px;font-size:11px;font-weight:700}
+  .tag.green{background:#0f2417;color:var(--green)} .tag.yellow{background:#2a2410;color:var(--yellow)}
+  .tag.red{background:#2a1212;color:var(--red)}
+  hr{border:none;border-top:1px solid var(--line);margin:16px 0}
+  .toolnav{display:inline-block;margin-bottom:10px;color:var(--accent);text-decoration:none;font-size:13px}
+  .toolnav:hover{text-decoration:underline}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <a class="toolnav" href="../">← Quake Tools</a>
+  <h1>Virtual Lagometer</h1>
+  <p class="sub">A live model of the Quake&nbsp;III / Quake&nbsp;Live snapshot scheduler &amp; lagometer. Drag the sliders and watch how <b>rate</b>, <b>ping</b> and <b>sv_fps</b> actually behave.</p>
+
+  <div id="banner" class="banner banner-ok">
+    <span class="bicon" id="bannerIcon">✓</span>
+    <div id="bannerText"></div>
+  </div>
+
+  <div class="grid">
+    <!-- LEFT: visualization -->
+    <div class="panel">
+      <h2>Lagometer</h2>
+      <canvas id="lago" width="760" height="340"></canvas>
+      <div class="legend">
+        <span><b style="background:#00ff00"></b>snapshot on time (ping)</span>
+        <span><b style="background:#ffff00"></b>rate-delayed (SNAPFLAG_RATE_DELAYED)</span>
+        <span><b style="background:#ff0000"></b>dropped snapshot</span>
+        <span><b style="background:#2233ff"></b>interpolating (healthy)</span>
+        <span><b style="background:#ffff00"></b>extrapolating (starved)</span>
+      </div>
+      <div class="pillbar">
+        <span>now:</span>
+        <span id="liveTag" class="tag green">GREEN · on time</span>
+        <span id="frameTag" class="tag" style="background:#0f1a2e;color:var(--blue)">interpolating</span>
+        <span style="margin-left:auto" id="speedNote"></span>
+      </div>
+
+      <div class="formula">
+        <div>server scheduler (per client, from <code>SV_RateMsec</code>):</div>
+        <div class="big" id="fRate" style="margin-top:6px"></div>
+        <div class="big" id="fGap" style="margin-top:4px"></div>
+        <div class="big" id="fReq" style="margin-top:4px"></div>
+      </div>
+
+      <details open>
+        <summary>How to read this graph</summary>
+        <div class="explain">
+          <p>As in-game, both graphs share <b>one overlapping box</b>. Newest samples are on the right.</p>
+          <p><b>Snapshot graph — ping bars rising from the bottom.</b> One bar per snapshot the server sends you, <i>height</i> = your ping. <span class="tag green">green</span> = delivered on the normal <code>sv_fps</code> schedule. <span class="tag yellow">yellow</span> = the server held it back to stay inside your <code>rate</code> budget (<code>SNAPFLAG_RATE_DELAYED</code>). <span class="tag red">red</span> tick at the centre line = a snapshot was lost on the wire.</p>
+          <p><b>Frame graph — around the upper midline.</b> The gap between your render clock and the newest snapshot you hold. <span style="color:#2233ff">Blue</span> below the midline = you're smoothly interpolating between two snapshots (good). <span style="color:var(--yellow)">Yellow</span> above the midline = you ran dry and are extrapolating/guessing (jerky). Each block is one rendered frame (<code>com_maxfps</code>): low fps = a coarse staircase (you sample the motion in big chunks), high fps = a smooth ramp. Yellow here can be caused by a <i>red</i> tick (real loss) <b>or</b> by <i>yellow</i> ping bars (rate too low) — the lagometer lets you tell them apart.</p>
+          <p><b>The key lesson:</b> raising <code>ping</code> shifts bar <i>height</i> but does <b>not</b> turn bars yellow. Lowering <code>rate</code> or growing snapshot size <b>does</b>. Rate is a <i>bandwidth</i> limit, not a latency one.</p>
+        </div>
+      </details>
+    </div>
+
+    <!-- RIGHT: controls + stats -->
+    <div>
+      <div class="panel">
+        <h2>Controls</h2>
+
+        <div class="row">
+          <button data-preset="ca">Clan Arena — round start</button>
+          <button data-preset="camid">Clan Arena — mid round</button>
+          <button data-preset="lossy">Lossy link</button>
+          <button data-preset="lowrate">Low rate</button>
+          <button data-preset="lan">LAN</button>
+        </div>
+
+        <div class="ctl">
+          <label>rate <span class="val"><span id="vRate"></span> B/s</span></label>
+          <input id="rate" type="range" min="4000" max="99999" step="1000" value="25000">
+        </div>
+        <div class="ctl">
+          <label>ping (round trip) <span class="val"><span id="vPing"></span> ms</span></label>
+          <input id="ping" type="range" min="0" max="300" step="2" value="40">
+        </div>
+        <div class="ctl">
+          <label>sv_fps (server snapshot rate) <span class="val"><span id="vFps"></span> Hz</span></label>
+          <input id="fps" type="range" min="10" max="60" step="1" value="40">
+        </div>
+        <div class="ctl">
+          <label>snapshot size <span class="val"><span id="vBytes"></span> B</span></label>
+          <input id="bytes" type="range" min="60" max="4000" step="20" value="200">
+        </div>
+        <div class="ctl">
+          <label>packet loss <span class="val"><span id="vLoss"></span> %</span></label>
+          <input id="loss" type="range" min="0" max="30" step="1" value="0">
+        </div>
+        <div class="ctl">
+          <label>jitter (±) <span class="val"><span id="vJit"></span> ms</span></label>
+          <input id="jit" type="range" min="0" max="60" step="1" value="3">
+        </div>
+        <div class="ctl">
+          <label>client fps (com_maxfps) <span class="val"><span id="vCfps"></span> Hz</span></label>
+          <input id="cfps" type="range" min="30" max="500" step="5" value="125">
+        </div>
+        <div class="ctl">
+          <label>cl_timeNudge <span class="val"><span id="vNudge"></span> ms</span></label>
+          <input id="nudge" type="range" min="-30" max="30" step="1" value="0">
+        </div>
+        <div class="ctl">
+          <label>sim speed <span class="val"><span id="vSpeed"></span>×</span></label>
+          <input id="speed" type="range" min="0.1" max="1.5" step="0.1" value="1">
+        </div>
+
+        <label class="toggle"><input type="checkbox" id="lan"> LAN / loopback (bypass rate — <code>sv_lanForceRate</code>)</label>
+        <div class="row"><button id="pause">⏸ Pause</button><button id="reset">↺ Reset graph</button></div>
+      </div>
+
+      <div class="panel" style="margin-top:16px">
+        <h2>Readout</h2>
+        <div class="stats">
+          <div class="k">delta inflation (ping+loss staleness)</div><div class="v"><span id="rStale"></span></div>
+          <div class="k">snapshotMsec (1000/min(40,sv_fps))</div><div class="v"><span id="rSm"></span> ms</div>
+          <div class="k">rateMsec (bytes cost)</div><div class="v"><span id="rRm"></span> ms</div>
+          <div class="k">actual send gap</div><div class="v"><span id="rGap"></span> ms</div>
+          <div class="k">effective snaps/sec</div><div class="v"><span id="rEff"></span> Hz</div>
+          <div class="k">max bytes @ full rate</div><div class="v"><span id="rMax"></span> B</div>
+          <div class="k">rate needed for full sv_fps</div><div class="v"><span id="rReq"></span> B/s</div>
+          <div class="k">downstream bandwidth</div><div class="v"><span id="rBw"></span> kbit/s</div>
+          <div class="k">packet fragments (≥1300 B)</div><div class="v"><span id="rFrag"></span></div>
+          <div class="k">effective snapshot loss</div><div class="v"><span id="rLoss"></span></div>
+          <div class="k">cmd buffer (64 @ com_maxfps)</div><div class="v"><span id="rCmdBuf"></span></div>
+        </div>
+        <div id="fragNote" class="verdict warn" style="display:none"></div>
+        <div id="verdict" class="verdict ok"></div>
+      </div>
+    </div>
+  </div>
+
+  <details class="panel" style="margin-top:18px">
+    <summary>The mechanics (condensed from the Q3 source)</summary>
+    <div class="explain">
+      <p>After the server sends a client a snapshot, <code>SV_SendMessageToClient</code> decides when that client may get the next one:</p>
+      <pre style="background:#06080a;border:1px solid var(--line);border-radius:8px;padding:12px;overflow-x:auto;color:#cfe3ef">#define HEADER_RATE_BYTES 48   // IP+UDP+Quake header estimate
+
+rateMsec = ( messageSize + HEADER_RATE_BYTES ) * 1000 / rate;
+
+if ( rateMsec &lt; client-&gt;snapshotMsec ) {   // rate is NOT the bottleneck
+    rateMsec = client-&gt;snapshotMsec;
+    client-&gt;rateDelayed = qfalse;            // → GREEN
+} else {                                     // you exceeded your rate
+    client-&gt;rateDelayed = qtrue;             // → YELLOW
+}
+client-&gt;nextSnapshotTime = svs.time + rateMsec;</pre>
+      <p><code>snapshotMsec = 1000 / min(40, sv_fps)</code> is the <i>fastest</i> the client may be served. If a snapshot's byte-cost in ms is under that, you get the full <code>sv_fps</code> rate. If it's over, the next snapshot is pushed out and effectively skipped — your effective snaps/sec falls and the bar goes yellow. Nobody gets kicked; you just get <i>fewer, fatter</i> updates.</p>
+      <p>(The real <code>SV_RateMsec</code> also caps <code>messageSize</code> at 1500&nbsp;bytes and lets <code>sv_maxRate</code> further cap the rate; both are omitted above for clarity.)</p>
+      <p><b>Where ping fits in.</b> The rate formula has no ping term — the throttle is driven by snapshot <i>size</i> (how much is in your PVS), so the dominant axis is scene complexity, not latency. But ping is <b>not</b> irrelevant: the server delta-compresses each snapshot against your last <i>acknowledged</i> one, which is at least one round-trip old (older still under packet loss). A staler baseline means bigger deltas, so a higher-ping player’s snapshots are larger for the <i>same</i> scene — they need more rate and hit the cap sooner than a low-ping player. It’s a second-order effect next to player count, but it’s always in effect — that’s the “delta inflation” figure in the readout.</p>
+      <p><b>Fragmentation.</b> A single UDP packet is capped at <code>MAX_PACKETLEN = 1400</code> B; once a snapshot reaches <code>FRAGMENT_SIZE = 1300</code> B the netchan splits it into <code>floor(size/1300)+1</code> datagrams that the client reassembles. The catch: reassembly needs <i>every</i> fragment — lose one and the whole snapshot is discarded. So a 2-fragment snapshot at 5% per-packet loss is dropped ~9.75% of the time, a 3-fragment one ~14% — big snapshots <b>multiply</b> your effective loss. Meanwhile <code>SV_RateMsec</code> charges only <code>min(size, 1500)</code> B, so past ~1500 B the rate throttle stops worsening even as fragments (and loss) keep climbing — the pain shifts from choppiness to outright dropped snapshots.</p>
+      <p><b>“Connection Interrupted” (the upstream path).</b> Separately from snapshots, your client sends the server one <code>usercmd</code> per <i>rendered</i> frame and keeps a backlog of only <code>CMD_BACKUP = 64</code> (<code>CG_DrawDisconnect</code>). That buffer spans <code>64 / com_maxfps</code> seconds of input — 512&nbsp;ms at 125&nbsp;fps, but only 256&nbsp;ms at 250&nbsp;fps. If your command→ack latency (your ping plus a snapshot interval or two, since the ack rides on a snapshot) exceeds that span, the server still hasn’t acknowledged your <i>oldest</i> buffered command, the phone-jack icon appears, and movement freezes / rubber-bands. The counter-intuitive cure is to <b>lower</b> <code>com_maxfps</code>: fewer commands per second stretch the same 64 slots over more time, so the safe-ping ceiling rises (≈ <code>64000 / com_maxfps</code> ms). Packet loss makes it worse — the acks ride on snapshots, so losing them delays acknowledgment.</p>
+      <p>Quake Live clamps <code>rate</code> to <code>[4000, 50000]</code>, runs <code>sv_fps 40</code>, and has no <code>snaps</code> cvar — the client is hard-fixed at <b>40</b> snaps/sec. (If a server ran a different <code>sv_fps</code>, the client would still ask for 40 and receive <code>min(40, sv_fps)</code>.) At 25000/40 the budget is <code>25000/40 − 48 ≈ 577 B</code> per snapshot.</p>
+    </div>
+  </details>
+
+  <details class="panel" style="margin-top:18px">
+    <summary>Fidelity — what's exact vs. simplified (vs. the Q3 source)</summary>
+    <div class="explain">
+      <p><b>Mechanically exact</b> — these match <code>cg_draw.c</code> / <code>sv_snapshot.c</code> line-for-line:</p>
+      <ul>
+        <li><code>rateMsec = (messageSize + 48) × 1000 / rate</code>; next gap = <code>max(snapshotMsec, rateMsec)</code>; <code>rateDelayed</code> exactly when <code>rateMsec ≥ snapshotMsec</code> (<code>SV_RateMsec</code> / <code>SV_SendMessageToClient</code>).</li>
+        <li><code>snapshotMsec = 1000 / min(40, sv_fps)</code> — the QL client is hard-fixed at 40 snaps/sec.</li>
+        <li>Frame graph value = <code>cg.time − cg.latestSnapshotTime</code> → <span style="color:var(--yellow)">yellow</span> when&nbsp;&gt;0 (extrapolate), <span style="color:var(--blue)">blue</span> when&nbsp;&lt;0 (interpolate) — <code>CG_AddLagometerFrameInfo</code>.</li>
+        <li>Snapshot graph height = <code>snap-&gt;ping</code>; <span style="color:var(--green)">green</span> normal, <span style="color:var(--yellow)">yellow</span> on <code>SNAPFLAG_RATE_DELAYED</code>, <span style="color:var(--red)">red</span> (sample = −1) on a dropped snapshot — <code>CG_AddLagometerSnapshotInfo</code>.</li>
+        <li><code>cl_timeNudge</code>: <code>serverTime = realtime + delta − timeNudge</code>, clamped <code>±30</code>; +ve adds interpolation buffer.</li>
+        <li>Loopback / <code>sv_lanForceRate</code> bypass the rate limit entirely.</li>
+        <li>Fragmentation: <code>MAX_PACKETLEN = 1400</code>, <code>FRAGMENT_SIZE = 1300</code> (<code>net_chan.c</code>). Snapshots ≥1300 B split into <code>floor(size/1300)+1</code> datagrams and a single lost fragment loses the whole snapshot — modeled as <code>1−(1−loss)^fragments</code> effective drop. Rate cost is charged on <code>min(size, 1500)</code> B per <code>SV_RateMsec</code>.</li>
+        <li>“Connection Interrupted”: <code>CMD_BACKUP = 64</code> usercmd backlog (<code>CG_DrawDisconnect</code>) — fires when ack latency &gt; <code>64000 / com_maxfps</code> ms. Modeled as ack latency ≈ ping + ~2 snapshot intervals (the ack rides on a snapshot) + rate-delay + a packet-loss penalty.</li>
+      </ul>
+      <p><b>Simplified for legibility</b> — this page, not the engine:</p>
+      <ul>
+        <li><b>Layout.</b> This view now mirrors the in-game single 48×48 box where the two graphs <i>overlap</i>: frame midline 1/3 from the top (extrapolate fills the top third, interpolate the middle third), snapshot ping bars from the bottom, red drop ticks from the centre — drawn frame-graph-first then snapshot-graph, same as the engine. It's just larger and wider (more history) for legibility.</li>
+        <li><b>Scale.</b> Uses the real <code>MAX_LAGOMETER_PING = 900</code> and <code>MAX_LAGOMETER_RANGE = 300</code> ratios, so bar proportions match in-game — on a ~24&nbsp;px half-box a 40&nbsp;ms ping is ~1&nbsp;px, here it's proportionally taller. The one exception: dropped-snapshot ticks are 1&nbsp;px in-game; enlarged here so loss is actually visible.</li>
+        <li><b>X-axis.</b> The engine draws exactly <code>LAG_SAMPLES</code>-bounded 48 columns, one per <i>sample</i> — last 48 rendered frames (frame graph) vs. last 48 snapshots (snapshot graph), so they cover different real-time spans. This page plots both on a shared 2.5&nbsp;s window so cause and effect line up vertically.</li>
+        <li><b>Off-by-one flag.</b> In the engine <code>client-&gt;rateDelayed</code> is set <i>after</i> the snapshot is written, so the yellow <code>SNAPFLAG_RATE_DELAYED</code> actually lands on the snapshot <i>after</i> the throttled one. This page flags the throttled snapshot itself. (Invisible under sustained throttling — only the first/last column of a burst differs.)</li>
+      </ul>
+    </div>
+  </details>
+</div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const cv = $('lago'), ctx = cv.getContext('2d');
+  const W = cv.width, H = cv.height;
+
+  // graph geometry — mirrors the real CG_DrawLagometer single-box overlapping layout:
+  //   frame graph    : range = ah/3, midline = ay + ah/3; YELLOW up / BLUE down from mid; vscale = range/300
+  //   snapshot graph : range = ah/2; GREEN/YELLOW ping bars up from the bottom; RED drops up from the centre; vscale = range/900
+  // (one box, the two graphs overlap, exactly as in-game — just larger & wider for legibility.)
+  const PAD = 10;
+  const BX = PAD, BY = PAD, BW = W - 2*PAD, AH = H - 2*PAD; // the 48x48-equivalent box
+  const FRANGE = AH/3, MID = BY + FRANGE;        // frame graph: range ah/3, mid at 1/3 from top
+  const SRANGE = AH/2, BOTTOM = BY + AH;         // snapshot graph: range ah/2, anchored at bottom
+  const CENTER = BOTTOM - SRANGE;                // ay+ah-range — baseline red drop ticks rise from
+  const WINDOW = 2500;                           // ms of history shown
+  const FVSCALE = FRANGE / 300;                  // MAX_LAGOMETER_RANGE = 300
+  const SVSCALE = SRANGE / 900;                  // MAX_LAGOMETER_PING = 900
+  const DROP_TICK = AH * 0.06;                   // red drop bar height (in-game it's 1px; enlarged to be visible)
+  const CLIENT_SNAPS = 40;                       // Quake Live client is hard-fixed at 40 snaps/sec (no snaps cvar)
+  const CMD_BACKUP = 64;                          // usercmd backlog depth — "Connection Interrupted" when the oldest stays unacked (CG_DrawDisconnect)
+  const MAX_PACKETLEN = 1400, FRAGMENT_SIZE = 1300, MAX_RATE_MSG = 1500; // netchan splits ≥1300 B; SV_RateMsec caps cost at 1500 B
+
+  // ---- parameters bound to sliders ----
+  const P = {};
+  const sliders = {
+    rate:['vRate',v=>v.toLocaleString()], ping:['vPing'], fps:['vFps'],
+    bytes:['vBytes'], loss:['vLoss'], jit:['vJit'],
+    cfps:['vCfps'], nudge:['vNudge',v=>(v>0?'+':'')+v], speed:['vSpeed',v=>v.toFixed(1)]
+  };
+  function readSliders(){
+    for(const id in sliders){
+      const el=$(id); P[id]=parseFloat(el.value);
+      const [lbl,fmt]=sliders[id]; $(lbl).textContent=fmt?fmt(P[id]):P[id];
+    }
+    P.lan=$('lan').checked;
+  }
+  for(const id in sliders) $(id).addEventListener('input',readSliders);
+  $('lan').addEventListener('change',()=>{readSliders();});
+
+  // ---- simulation state ----
+  let simTime=0, lastReal=performance.now(), paused=false;
+  let nextSnapshotTime=0, latestSnapTime=0;
+  let inflight=[], snapSamples=[], frameSamples=[], lastFrameSample=0;
+  let connInterrupted=false, cmdBufferMs=0, maxSafeFps=0, ackLatencyMs=0;
+
+  function reset(){
+    simTime=0; nextSnapshotTime=0; latestSnapTime=0;
+    inflight=[]; snapSamples=[]; frameSamples=[]; lastFrameSample=0;
+    lastReal=performance.now();
+  }
+
+  // steady-state numbers (no random variance) for the readout
+  function calc(){
+    const snapsCap=Math.min(CLIENT_SNAPS,P.fps);  // client fixed at 40; server can't send faster than sv_fps
+    const snapshotMsec=1000/snapsCap;
+    // delta baseline age: server deltas vs last ACKED snapshot (≥1 round-trip old),
+    // and every lost snapshot/ack keeps it stale longer. Bigger deltas saturate toward
+    // a full (non-delta) snapshot, so model it as a saturating curve in "snapshots stale".
+    const ageSnaps = P.ping/Math.max(1,snapshotMsec) + (P.loss/100)*30;
+    const staleMul = 1 + 0.9*(1-Math.exp(-ageSnaps/4));
+    const bytes=P.bytes*staleMul;
+    const rateBytes=Math.min(bytes,MAX_RATE_MSG);   // SV_RateMsec caps messageSize at 1500
+    const rateMsec=(rateBytes+48)*1000/P.rate;
+    let gap,delayed;
+    if(P.lan){gap=snapshotMsec;delayed=false;}
+    else if(rateMsec<snapshotMsec){gap=snapshotMsec;delayed=false;}
+    else {gap=rateMsec;delayed=true;}
+    const eff=1000/gap;
+    const maxBytes=P.rate/P.fps-48;
+    const reqRate=(rateBytes+48)*P.fps;
+    const bw=eff*(bytes+48)*8/1000; // kbit/s (actual wire, uncapped)
+    const nFrags=Math.floor(bytes/FRAGMENT_SIZE)+1;  // ≥1300 B → split into multiple UDP datagrams
+    const fragmented=nFrags>1;
+    const effLoss=1-Math.pow(1-P.loss/100,nFrags);   // whole snapshot is lost if ANY fragment is lost
+    return {snapshotMsec,bytes,rateBytes,rateMsec,gap,delayed,eff,maxBytes,reqRate,bw,staleMul,nFrags,fragmented,effLoss};
+  }
+
+  // ---- main loop ----
+  function step(now){
+    requestAnimationFrame(step);
+    let dtReal=now-lastReal; lastReal=now;
+    if(paused){draw();return;}
+    dtReal=Math.min(dtReal,100);
+    const dt=dtReal*P.speed;
+    simTime+=dt;
+
+    const c=calc();
+    const oneWay=P.ping/2;
+    // upstream command path: client builds 1 usercmd per rendered frame (com_maxfps), buffers CMD_BACKUP=64.
+    // "Connection Interrupted" when the server hasn't acked the oldest buffered cmd → ack latency > buffer span.
+    cmdBufferMs = CMD_BACKUP/P.cfps*1000;
+    // command→ack round-trip is NOT just ping: the ack rides on a snapshot, so it also waits for the
+    // server frame that processes the cmd + the snapshot that carries the ack (~2× the snapshot interval),
+    // plus extra when snapshots are rate-delayed, plus a packet-loss penalty (lost ack-snapshots).
+    ackLatencyMs = P.ping + 2*c.snapshotMsec + Math.max(0,c.gap-c.snapshotMsec) + c.effLoss*c.snapshotMsec*3;
+    connInterrupted = !P.lan && ackLatencyMs > cmdBufferMs;
+    maxSafeFps = Math.max(1,Math.floor(CMD_BACKUP*1000/Math.max(1,ackLatencyMs)));
+
+    // generate due snapshots
+    while(nextSnapshotTime<=simTime){
+      const genT=nextSnapshotTime;
+      const variance=1+(Math.random()*2-1)*0.08;
+      const bytes=c.bytes*variance;
+      const rateMsec=(Math.min(bytes,MAX_RATE_MSG)+48)*1000/P.rate;
+      let gap,delayed;
+      if(P.lan){gap=c.snapshotMsec;delayed=false;}
+      else if(rateMsec<c.snapshotMsec){gap=c.snapshotMsec;delayed=false;}
+      else {gap=rateMsec;delayed=true;}
+      const nFrags=Math.floor(bytes/FRAGMENT_SIZE)+1;                 // fragments for this snapshot
+      const dropped=Math.random()<(1-Math.pow(1-P.loss/100,nFrags));  // lost if ANY fragment is lost
+      const jit=(Math.random()*2-1)*P.jit;          // this snapshot's network jitter (one-way)
+      if(!dropped){
+        inflight.push({serverTime:genT,arrival:genT+oneWay+jit});
+      }
+      // displayed ping wobbles with jitter (round-trip ≈ ping + ~2× one-way jitter), like snap->ping in-game
+      snapSamples.push({t:genT,type:dropped?'red':(delayed?'yellow':'green'),ping:Math.max(0,P.ping+jit*2)});
+      nextSnapshotTime+=gap;
+      if(nextSnapshotTime<simTime-1000) nextSnapshotTime=simTime; // anti-runaway
+    }
+
+    // deliver arrivals (max handles jitter reorder)
+    for(const p of inflight) if(p.arrival<=simTime) latestSnapTime=Math.max(latestSnapTime,p.serverTime);
+    inflight=inflight.filter(p=>p.arrival>simTime);
+
+    // client render clock — emit ONE sample per rendered frame (com_maxfps), independent
+    // of the browser redraw rate. sample-and-hold: each frame holds its value for the whole
+    // frame interval, so low fps draws a coarse staircase, high fps a smooth ramp.
+    const interpDelay=c.snapshotMsec;            // one-snapshot interpolation buffer
+    const frameInterval=1000/P.cfps;
+    let guard=0;
+    while(simTime-lastFrameSample>=frameInterval && guard++<512){
+      lastFrameSample+=frameInterval;
+      // cl_timeNudge: +ve shifts render time back → more buffer (smoother), -ve → responsive
+      const cgTime=lastFrameSample-oneWay-interpDelay-P.nudge;
+      let off=cgTime-latestSnapTime;
+      if(latestSnapTime===0&&lastFrameSample<200) off=-interpDelay; // settle at start
+      frameSamples.push({t:lastFrameSample,offset:off,w:frameInterval});
+    }
+    if(simTime-lastFrameSample>frameInterval*8) lastFrameSample=simTime; // resync after a stall
+
+    // cull old samples
+    const cut=simTime-WINDOW-100;
+    while(snapSamples.length&&snapSamples[0].t<cut) snapSamples.shift();
+    while(frameSamples.length&&frameSamples[0].t<cut) frameSamples.shift();
+
+    draw();
+    if(now-lastStats>140){updateStats(c);lastStats=now;}
+  }
+
+  function xT(t){return BX + (t-(simTime-WINDOW))/WINDOW*BW;}
+
+  function draw(){
+    ctx.clearRect(0,0,W,H);
+    // lagometer box — translucent dark fill, like the in-game lagometerShader
+    ctx.fillStyle='#03060a'; ctx.fillRect(BX,BY,BW,AH);
+    ctx.fillStyle='rgba(120,150,180,0.04)'; ctx.fillRect(BX,BY,BW,AH);
+    // reference lines: frame midline (1/3) and box centre (snapshot-drop baseline)
+    ctx.strokeStyle='rgba(130,160,190,0.16)'; ctx.lineWidth=1;
+    line(BX,MID+.5,BX+BW,MID+.5);
+    ctx.strokeStyle='rgba(130,160,190,0.08)';
+    line(BX,CENTER+.5,BX+BW,CENTER+.5);
+
+    // frame graph FIRST (matches draw order in CG_DrawLagometer) — yellow up / blue down from mid.
+    // sample-and-hold blocks; block width = one render-frame interval (com_maxfps).
+    for(const f of frameSamples){
+      const x=xT(f.t); if(x<BX-8) continue;
+      const wpx=Math.max(1.5,(f.w/WINDOW)*BW);
+      if(f.offset>0){ // extrapolate (up, YELLOW)
+        const h=Math.min(FRANGE,f.offset*FVSCALE);
+        ctx.fillStyle='#ffff00'; ctx.fillRect(x,MID-h,wpx,h);
+      }else{ // interpolate (down, BLUE — real is pure (0,0,1); lifted slightly to read on black)
+        const h=Math.min(FRANGE,-f.offset*FVSCALE);
+        ctx.fillStyle='#2233ff'; ctx.fillRect(x,MID,wpx,h);
+      }
+    }
+    // snapshot graph SECOND (drawn over the frame graph) — ping bars up from the bottom,
+    // green normal / yellow rate-delayed; red drop ticks rise from the centre line.
+    for(const s of snapSamples){
+      const x=xT(s.t); if(x<BX-4) continue;
+      if(s.type==='red'){
+        ctx.fillStyle='#ff0000'; ctx.fillRect(x-1.5,CENTER-DROP_TICK,3,DROP_TICK);
+      }else{
+        const h=Math.min(SRANGE,s.ping*SVSCALE);
+        ctx.fillStyle=s.type==='yellow'?'#ffff00':'#00ff00';
+        ctx.fillRect(x-1.5,BOTTOM-h,3,h);
+      }
+    }
+    // box border, faint zone labels, leading edge
+    ctx.strokeStyle='#243140'; ctx.strokeRect(BX+.5,BY+.5,BW-1,AH-1);
+    ctx.font='bold 11px ui-monospace,monospace';
+    ctx.lineWidth=3; ctx.strokeStyle='rgba(0,0,0,0.85)'; ctx.fillStyle='#eaf4fc';
+    ctx.lineJoin='round';
+    const lbl=(t,x,y)=>{ ctx.strokeText(t,x,y); ctx.fillText(t,x,y); }; // dark halo + bright fill so it reads over any bar
+    lbl('▲ extrapolate',BX+6,BY+13);
+    lbl('▼ interpolate',BX+6,MID+13);
+    lbl('ping ▲ (bar height)',BX+6,BOTTOM-6);
+    if(P.loss>0){                         // red drop ticks only exist with packet loss — label them where they appear (centre line)
+      ctx.fillStyle='#ff7a7a'; ctx.textAlign='right';
+      ctx.strokeText('✕ dropped snapshot',BX+BW-8,CENTER-3);
+      ctx.fillText('✕ dropped snapshot',BX+BW-8,CENTER-3);
+      ctx.textAlign='left';
+    }
+    ctx.lineWidth=1; ctx.strokeStyle='#33414f'; line(BX+BW-1,BY,BX+BW-1,BY+AH);
+    if(connInterrupted){               // mimic CG_DrawDisconnect drawn over the lagometer
+      ctx.fillStyle='rgba(14,0,0,0.58)'; ctx.fillRect(BX,BY,BW,AH);
+      ctx.textAlign='center';
+      ctx.fillStyle='#ff5a5a'; ctx.font='bold 22px ui-monospace,monospace';
+      ctx.fillText('CONNECTION INTERRUPTED',BX+BW/2,BY+AH/2-4);
+      ctx.fillStyle='#ffd21a'; ctx.font='11px ui-monospace,monospace';
+      ctx.fillText('usercmd buffer overrun — lower com_maxfps',BX+BW/2,BY+AH/2+16);
+      ctx.textAlign='left';
+      if(Math.floor(simTime/512)%2===0){ // icon blinks like (cg.time>>9)&1
+        const ix=BX+BW-34, iy=BY+AH-30;
+        ctx.strokeStyle='#ff7a7a'; ctx.lineWidth=2;
+        ctx.strokeRect(ix,iy,20,14); ctx.beginPath(); ctx.moveTo(ix+20,iy+7); ctx.lineTo(ix+28,iy+7); ctx.stroke();
+      }
+    }
+  }
+  function line(a,b,c,d){ctx.beginPath();ctx.moveTo(a,b);ctx.lineTo(c,d);ctx.stroke();}
+
+  // ---- stats / formula / verdict ----
+  let lastStats=0;
+  function updateStats(c){
+    $('rStale').textContent=(c.staleMul>1?'+':'')+Math.round((c.staleMul-1)*100)+'%  ('+Math.round(P.bytes)+' → '+Math.round(c.bytes)+' B)';
+    $('rSm').textContent=c.snapshotMsec.toFixed(1);
+    $('rRm').textContent=c.rateMsec.toFixed(1);
+    $('rGap').textContent=c.gap.toFixed(1);
+    $('rEff').textContent=c.eff.toFixed(1);
+    $('rMax').textContent=Math.round(c.maxBytes);
+    $('rReq').textContent=Math.round(c.reqRate).toLocaleString();
+    $('rBw').textContent=c.bw.toFixed(1);
+    $('rFrag').textContent=c.nFrags+(c.fragmented?' UDP packets':' (single packet)');
+    $('rLoss').textContent=(c.effLoss*100).toFixed(1)+'%'+(c.fragmented&&P.loss>0?' (raw '+P.loss+'%)':'');
+    $('rCmdBuf').textContent=Math.round(cmdBufferMs)+' ms buf vs '+Math.round(ackLatencyMs)+' ms ack'+(connInterrupted?' — OVERRUN':'');
+
+    const capNote=c.bytes>MAX_RATE_MSG?' <span style="color:var(--muted)">('+Math.round(c.bytes)+' B capped at 1500 for rate)</span>':'';
+    $('fRate').innerHTML='rateMsec = ('+Math.round(c.rateBytes)+' + 48) × 1000 / '+P.rate.toLocaleString()+' = <b>'+c.rateMsec.toFixed(1)+' ms</b>'+capNote;
+    $('fGap').innerHTML='gap = max(snapshotMsec '+c.snapshotMsec.toFixed(1)+', rateMsec '+c.rateMsec.toFixed(1)+') = <b>'+c.gap.toFixed(1)+' ms</b> → '+c.eff.toFixed(1)+' snaps/s';
+    $('fReq').innerHTML='rate for full '+P.fps+' Hz = ('+Math.round(c.rateBytes)+'+48) × '+P.fps+' = <b>'+Math.round(c.reqRate).toLocaleString()+' B/s</b>';
+
+    const fn=$('fragNote');
+    if(c.fragmented){
+      fn.style.display='';
+      fn.innerHTML='<b>Snapshot fragmented into '+c.nFrags+' UDP packets</b> (over <code>FRAGMENT_SIZE</code> 1300 B). The client can only use the snapshot if <i>every</i> fragment arrives — lose one and the whole thing is discarded. '+
+        (P.loss>0
+          ? 'At '+P.loss+'% per-packet loss that makes <b>'+(c.effLoss*100).toFixed(1)+'%</b> of these snapshots unusable (vs '+P.loss+'% for a single packet) — fragmentation <b>multiplies your effective loss</b>, so you’ll see more red ticks and more extrapolation.'
+          : 'With 0% loss it just costs extra per-packet overhead now, but add any packet loss and it amplifies fast — a single lost fragment kills the snapshot.');
+    } else fn.style.display='none';
+
+    // live tags
+    const lt=$('liveTag');
+    if(P.lan){lt.className='tag green';lt.textContent='LAN · rate bypassed';}
+    else if(c.delayed){lt.className='tag yellow';lt.textContent='YELLOW · rate-delayed';}
+    else {lt.className='tag green';lt.textContent='GREEN · on time';}
+    const ft=$('frameTag');
+    if(c.delayed||P.loss>0){ft.style.color='#ffd21a';ft.textContent='extrapolation risk';}
+    else {ft.style.color='#3a78ff';ft.textContent='interpolating';}
+    $('speedNote').textContent=P.speed<1?('slowed '+P.speed.toFixed(1)+'×'):'';
+
+    // top banner: green = healthy, amber = fragmenting (fragile), red = throttled or dropping
+    const ban=$('banner'), bi=$('bannerIcon'), bt=$('bannerText');
+    const fragBad = c.fragmented && P.loss>0;     // fragmentation amplifying packet loss
+    const fragWarn = c.fragmented && P.loss===0;  // fragmenting but no loss yet — fragile
+    const rateBad = !P.lan && c.delayed;
+    if(connInterrupted){
+      ban.className='banner banner-bad'; bi.textContent='⛔';
+      bt.innerHTML='<b>Connection Interrupted.</b> Your client builds one <code>usercmd</code> per rendered frame and buffers only <code>CMD_BACKUP = 64</code>, so at <code>com_maxfps '+P.cfps+'</code> the buffer spans just <b>'+Math.round(cmdBufferMs)+'&nbsp;ms</b> of input. Your command→ack round-trip is ~<b>'+Math.round(ackLatencyMs)+'&nbsp;ms</b> (your '+Math.round(P.ping)+'&nbsp;ms ping plus snapshot / server-frame overhead, since acks ride on snapshots'+(P.loss>0?', plus packet-loss delay':'')+') — longer than the buffer, so the server hasn’t acked your oldest buffered command and Quake shows the phone-jack icon. Movement freezes / rubber-bands until acks catch up. <b>Fix: LOWER <code>com_maxfps</code></b> — fewer commands per second stretch the same 64-slot buffer over more time. At this latency, stay below ~<b>'+maxSafeFps+'&nbsp;fps</b>. (Upstream command path — independent of the snapshot rate throttle.)';
+    } else if(rateBad || fragBad){
+      ban.className='banner banner-bad'; bi.textContent='⚠';
+      let m='';
+      if(rateBad){
+        m+='<b>Rate exceeded — throttled to '+c.eff.toFixed(1)+' of '+P.fps+' snaps/sec.</b> The server skips sends to stay inside your '+P.rate.toLocaleString()+' B/s budget, so motion arrives in coarse jumps — harder tracking/aim, warpy enemies. It’s a bandwidth limit, not latency, but higher-ping players make fatter (delta-stale) snapshots and hit the cap sooner. ';
+      }
+      if(fragBad){
+        m+='<b>Snapshots are fragmented into '+c.nFrags+' UDP packets and you have '+P.loss+'% packet loss.</b> A snapshot is usable only if <i>all</i> '+c.nFrags+' fragments arrive, so your <b>effective snapshot loss is '+(c.effLoss*100).toFixed(1)+'%</b> (vs raw '+P.loss+'%) — frequent fully-dropped snapshots mean stutter, rubber-banding and missed hits, far worse than a green “rate OK” would suggest. ';
+      }
+      const fixes=[];
+      if(rateBad) fixes.push('raise <code>rate</code> toward '+Math.round(c.reqRate).toLocaleString()+' B/s');
+      if(c.fragmented) fixes.push('get the <i>effective</i> snapshot under 1300&nbsp;B — '+Math.round(c.bytes)+'&nbsp;B now ('+P.bytes+'&nbsp;B scene +'+Math.round((c.staleMul-1)*100)+'% delta inflation from ping/loss), so trim the scene <i>and/or</i> cut ping &amp; loss');
+      m+='<b>Fix:</b> '+fixes.join('; ')+'.';
+      bt.innerHTML=m;
+    } else if(fragWarn){
+      ban.className='banner banner-warn'; bi.textContent='⚠';
+      bt.innerHTML='<b>Snapshots are fragmenting into '+c.nFrags+' UDP packets ('+Math.round(c.bytes)+'&nbsp;B ≥ 1300&nbsp;B).</b> Smooth right now at 0% loss, but each snapshot spans '+c.nFrags+' datagrams and a <i>single</i> lost fragment drops the whole snapshot — you’re one bad packet away from stutter, and the rate limiter won’t warn you (it caps its cost at 1500&nbsp;B). Note the size above includes +'+Math.round((c.staleMul-1)*100)+'% delta inflation from your ping &amp; loss — so you can get back under 1300&nbsp;B by trimming the scene <i>or</i> by cutting ping/loss, not just fewer entities.';
+    } else if(P.lan){
+      ban.className='banner banner-ok'; bi.textContent='✓';
+      bt.innerHTML='<b>LAN / loopback — rate limit bypassed.</b> You receive the full '+P.fps+' snapshots/sec no matter how big they get.';
+    } else {
+      // per-snapshot size varies ±8% (uniform); work out what share of snapshots spill over the rate budget
+      const t = c.maxBytes/c.bytes - 1;                              // variance fraction needed to exceed budget
+      const overPct = Math.max(0,Math.min(1,(0.08 - t)/0.16))*100;   // share above budget given ±8% size jitter
+      if(overPct >= 1){
+        ban.className='banner banner-warn'; bi.textContent='⚠';
+        bt.innerHTML='<b>Rate OK on average — but right at the edge.</b> Your effective snapshot (~'+Math.round(c.bytes)+'&nbsp;B) averages '+c.rateMsec.toFixed(1)+'&nbsp;ms, just under the '+c.snapshotMsec.toFixed(1)+'&nbsp;ms budget ('+Math.round(c.maxBytes-c.bytes)+'&nbsp;B headroom) — but snapshot size varies frame to frame, so roughly <b>'+Math.round(overPct)+'%</b> of them spill over the '+Math.round(c.maxBytes)+'&nbsp;B budget and rate-delay. That’s the intermittent yellow in the graph. Move <code>rate</code> up (or snapshot size down) for clean headroom.';
+      } else {
+        ban.className='banner banner-ok'; bi.textContent='✓';
+        bt.innerHTML='<b>Rate OK — you’re getting the full '+P.fps+' snapshots/sec.</b> Snapshots cost '+c.rateMsec.toFixed(1)+' ms, comfortably under your '+c.snapshotMsec.toFixed(1)+' ms budget ('+Math.round(c.maxBytes-c.bytes)+' B headroom), and fit in a single packet. Ping mainly sets bar height; it slightly inflates snapshot size, so a higher-ping player would reach the cap before you — but you’re well clear.';
+      }
+    }
+
+    // verdict
+    const v=$('verdict');
+    const head=Math.round(c.maxBytes-c.bytes);
+    if(P.lan){
+      v.className='verdict ok';
+      v.innerHTML='<b>LAN / loopback.</b> Rate limiting is bypassed entirely — full '+P.fps+' snaps/s regardless of size.';
+    } else if(!c.delayed && P.loss<=2){
+      const overV = Math.max(0,Math.min(1,(0.08-(c.maxBytes/c.bytes-1))/0.16))*100;  // share over budget given ±8% size variance
+      if(overV >= 1){
+        v.className='verdict warn';
+        v.innerHTML='<b>Right at the rate edge.</b> The average snapshot fits ('+head+' B headroom), but ±8% size variance pushes ~<b>'+Math.round(overV)+'%</b> of snapshots over the budget → intermittent yellow (rate-delayed). Move rate up or scene size down for clean headroom.';
+      } else {
+        v.className='verdict ok';
+        v.innerHTML='<b>Rate is sufficient.</b> Full '+P.fps+' snaps/s with ~'+head+' B/snapshot of headroom. Ping ('+P.ping+' ms) only sets bar height, not color.';
+      }
+    } else if(!c.delayed){
+      v.className='verdict warn';
+      v.innerHTML='<b>Rate OK, but '+P.loss+'% loss.</b> Lost snapshots (red) stall the client → extrapolation (yellow below). Rate won\'t fix this — it\'s the wire.';
+    } else {
+      v.className='verdict bad';
+      v.innerHTML='<b>Exceeding rate.</b> Snapshots cost '+c.rateMsec.toFixed(1)+' ms &gt; '+c.snapshotMsec.toFixed(1)+' ms budget → throttled to <b>'+c.eff.toFixed(1)+' snaps/s</b>. Raise rate to ≥ '+Math.round(c.reqRate).toLocaleString()+' B/s, or reduce scene size.';
+    }
+  }
+
+  // ---- presets ----
+  const presets={
+    ca:{rate:25000,ping:30,fps:40,bytes:420,loss:0,jit:1,lan:0},
+    camid:{rate:25000,ping:30,fps:40,bytes:200,loss:0,jit:1,lan:0},
+    lossy:{rate:25000,ping:95,fps:40,bytes:420,loss:12,jit:28,lan:0},
+    lowrate:{rate:8000,ping:45,fps:40,bytes:520,loss:0,jit:5,lan:0},
+    lan:{rate:50000,ping:1,fps:40,bytes:300,loss:0,jit:0,lan:1}
+  };
+  document.querySelectorAll('[data-preset]').forEach(b=>{
+    b.addEventListener('click',()=>{
+      const p=presets[b.dataset.preset];
+      $('rate').value=p.rate;$('ping').value=p.ping;$('fps').value=p.fps;
+      $('bytes').value=p.bytes;$('loss').value=p.loss;$('jit').value=p.jit;
+      $('lan').checked=!!p.lan;
+      readSliders(); reset();
+    });
+  });
+  $('pause').addEventListener('click',()=>{paused=!paused;$('pause').textContent=paused?'▶ Play':'⏸ Pause';$('pause').classList.toggle('on',paused);});
+  $('reset').addEventListener('click',reset);
+
+  readSliders();
+  requestAnimationFrame(step);
+})();
+</script>
+</body>
+</html>

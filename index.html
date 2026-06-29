@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quake Tools</title>
+<meta name="description" content="Interactive tools for understanding Quake 3 / Quake Live netcode.">
+<style>
+  :root{
+    --bg:#0a0c0f; --panel:#13171c; --panel2:#1a2027; --ink:#cfe3ef; --muted:#7c8a96;
+    --green:#37d845; --yellow:#ffd21a; --red:#ff3b3b; --blue:#3a78ff; --line:#222a33;
+    --accent:#46c8ff;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; background:var(--bg); color:var(--ink);
+    font:15px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    -webkit-font-smoothing:antialiased;
+  }
+  a{color:var(--accent)}
+  .wrap{max-width:920px;margin:0 auto;padding:48px 20px 80px}
+  header{margin-bottom:34px}
+  .kicker{color:var(--accent);letter-spacing:3px;text-transform:uppercase;font-size:12px;margin:0 0 8px}
+  h1{font-size:34px;margin:0 0 10px;letter-spacing:.5px}
+  .lead{color:var(--muted);margin:0;max-width:60ch}
+  .bars{display:flex;gap:3px;align-items:flex-end;height:34px;margin:22px 0 0}
+  .bars i{display:block;width:6px;border-radius:1px;opacity:.9}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:16px;margin-top:8px}
+  .card{
+    display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--line);
+    border-radius:12px;padding:20px;text-decoration:none;color:inherit;transition:border-color .15s,transform .15s,background .15s
+  }
+  a.card:hover{border-color:var(--accent);transform:translateY(-2px);background:#161b21}
+  .card h2{font-size:17px;margin:0 0 8px;color:#fff}
+  .card p{margin:0 0 14px;color:var(--muted);font-size:13px;flex:1}
+  .tags{display:flex;flex-wrap:wrap;gap:6px}
+  .tag{font-size:11px;color:var(--accent);background:#10222b;border:1px solid #1d3a46;border-radius:20px;padding:2px 9px}
+  .card .go{margin-top:14px;font-size:13px;color:var(--accent);font-weight:700}
+  .card.soon{opacity:.6;cursor:default}
+  .card.soon .badge{font-size:11px;color:var(--muted);background:var(--panel2);border:1px solid var(--line);border-radius:20px;padding:2px 9px;align-self:flex-start}
+  footer{margin-top:48px;padding-top:20px;border-top:1px solid var(--line);color:var(--muted);font-size:12px;display:flex;gap:16px;flex-wrap:wrap}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <p class="kicker">Quake Tools</p>
+    <h1>Quake 3 &amp; Quake Live netcode tools</h1>
+    <p class="lead">Interactive, source-accurate tools for understanding how Quake's networking actually works — rate limiting, snapshots, the lagometer, and more.</p>
+    <div class="bars" id="bars" aria-hidden="true"></div>
+  </header>
+
+  <main class="grid">
+    <a class="card" href="lagometer/">
+      <h2>Virtual Lagometer</h2>
+      <p>A live, source-accurate model of the Quake 3 / Quake Live snapshot scheduler and lagometer. Drag sliders for rate, ping, sv_fps, snapshot size, packet loss and com_maxfps and watch rate-delay, fragmentation and “Connection Interrupted” happen in real time.</p>
+      <div class="tags"><span class="tag">netcode</span><span class="tag">rate</span><span class="tag">lagometer</span><span class="tag">com_maxfps</span></div>
+      <span class="go">Open tool →</span>
+    </a>
+
+    <div class="card soon">
+      <span class="badge">coming soon</span>
+      <h2 style="margin-top:12px">More tools</h2>
+      <p>Additional Quake netcode tools are on the way.</p>
+    </div>
+  </main>
+
+</div>
+
+<script>
+  // little decorative lagometer-style bar strip
+  (() => {
+    const cols=['#37d845','#37d845','#ffd21a','#37d845','#3a78ff','#37d845','#ffd21a','#37d845','#37d845','#3a78ff','#37d845','#ff3b3b','#37d845','#ffd21a','#37d845','#37d845','#3a78ff','#37d845','#37d845','#ffd21a','#37d845','#37d845'];
+    const el=document.getElementById('bars');
+    cols.forEach((c,i)=>{
+      const b=document.createElement('i');
+      b.style.background=c;
+      b.style.height=(8+((i*37)%26))+'px';
+      el.appendChild(b);
+    });
+  })();
+</script>
+</body>
+</html>
